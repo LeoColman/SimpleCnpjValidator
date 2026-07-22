@@ -17,25 +17,57 @@ package br.com.colman.simplecnpjvalidator
 
 import io.kotest.property.Arb
 import io.kotest.property.arbitrary.arbitrary
+import io.kotest.property.arbitrary.element
 import io.kotest.property.arbitrary.int
 import io.kotest.property.arbitrary.next
 
-val ValidCnpjGenerator = arbitrary(
-    edgecases = listOf(
-        "00000000000191",
-        "60542797000180",
-        "94540565000105",
-        "01626036000148",
-        "53980815000140",
-        "94572462000127",
-        "15264719000107"
-    )
-) {
-    val digits = List(12) { randomDigit() }
-    val firstVerifierDigit = digits.firstVerifierDigit()
-    val secondVerifierDigit = digits.secondVerifierDigit(firstVerifierDigit)
+private val NumericCnpjEdgecases = listOf(
+    "00000000000191",
+    "60542797000180",
+    "94540565000105",
+    "01626036000148",
+    "53980815000140",
+    "94572462000127",
+    "15264719000107"
+)
 
-    digits.joinToString(separator = "") + "$firstVerifierDigit" + "$secondVerifierDigit"
+private val AlphanumericCnpjEdgecases = listOf(
+    "12ABC34501DE35", // Official example from the Serpro/Receita Federal documentation
+    "ZZZZZZZZZZZZ62",
+    "AAAAAAAAAAAA45",
+    "A0000000000032",
+    "0000000000AZ80"
+)
+
+/**
+ * Generates CNPJs in the alphanumeric format that came into effect in July 2026.
+ *
+ * The first twelve characters are digits or uppercase letters, the last two are the numeric verification digits.
+ */
+val ValidCnpjGenerator = arbitrary(
+    edgecases = NumericCnpjEdgecases + AlphanumericCnpjEdgecases
+) {
+    List(CNPJ_BASE_LENGTH) { randomCnpjCharacter() }.withVerificationDigits()
+}
+
+/**
+ * Generates CNPJs in the legacy fully numeric format, to guarantee backwards compatibility.
+ */
+val ValidNumericCnpjGenerator = arbitrary(
+    edgecases = NumericCnpjEdgecases
+) {
+    List(CNPJ_BASE_LENGTH) { randomDigit() }.withVerificationDigits()
+}
+
+/**
+ * Appends the two verification digits to the twelve base characters, mirroring the ASCII-48 algorithm.
+ */
+fun List<Char>.withVerificationDigits(): String {
+    val values = map { it.code - ASCII_OFFSET }
+    val firstVerifierDigit = values.firstVerifierDigit()
+    val secondVerifierDigit = values.secondVerifierDigit(firstVerifierDigit)
+
+    return joinToString(separator = "") + "$firstVerifierDigit" + "$secondVerifierDigit"
 }
 
 private fun List<Int>.firstVerifierDigit(): Int {
@@ -58,4 +90,10 @@ private fun calculateVerifierDigit(weights: List<Int>, values: List<Int>): Int {
     return if (divisionRemainder < 2) 0 else 11 - divisionRemainder
 }
 
-private fun randomDigit() = Arb.int(0, 9).next()
+private const val CNPJ_BASE_LENGTH = 12
+private const val ASCII_OFFSET = 48
+
+private val CnpjCharacters = ('0'..'9') + ('A'..'Z')
+
+private fun randomDigit() = Arb.int(0, 9).next().digitToChar()
+private fun randomCnpjCharacter() = Arb.element(CnpjCharacters).next()
